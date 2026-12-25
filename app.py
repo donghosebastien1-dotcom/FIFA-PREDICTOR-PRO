@@ -1,7 +1,44 @@
-
-from flask import Flask, render_template_string, jsonify
+from flask import Flask, render_template_string, jsonify, request
+from math import exp, factorial
 
 app = Flask(__name__)
+
+def poisson(lam, buts):
+    return (exp(-lam) * lam**buts) / factorial(buts)
+
+def analyser(moyenne1, moyenne2):
+    scores = []
+
+    for buts1 in range(8):
+        for buts2 in range(8):
+            probabilite = (
+                poisson(moyenne1, buts1)
+                * poisson(moyenne2, buts2)
+            )
+            scores.append({
+                "score": f"{buts1} - {buts2}",
+                "probabilite": probabilite * 100
+            })
+
+    scores.sort(key=lambda x: x["probabilite"], reverse=True)
+
+    total = moyenne1 + moyenne2
+
+    return {
+        "buts_equipe_1": round(moyenne1, 2),
+        "buts_equipe_2": round(moyenne2, 2),
+        "total_buts": round(total, 2),
+        "scores_probables": scores[:5],
+        "plus_15": round(
+            sum(poisson(total, i) for i in range(2, 30)) * 100, 2
+        ),
+        "plus_25": round(
+            sum(poisson(total, i) for i in range(3, 30)) * 100, 2
+        ),
+        "plus_35": round(
+            sum(poisson(total, i) for i in range(4, 30)) * 100, 2
+        )
+    }
 
 HTML = """
 <!DOCTYPE html>
@@ -11,67 +48,90 @@ HTML = """
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FIFA PREDICTOR PRO</title>
 <style>
-body {font-family:Arial;background:#101827;color:white;margin:0;padding:18px}
-header {text-align:center;padding:20px;background:#172b45;border-radius:12px}
+body {font-family:Arial;background:#101827;color:white;margin:0;padding:16px}
+header,.card {background:#1c2b40;padding:18px;margin-bottom:15px;border-radius:12px}
+header {text-align:center}
 h1 {color:#42d9a0}
-.card {background:#1c2b40;padding:18px;margin-top:15px;border-radius:12px}
-label {display:block;margin-top:12px}
-input,button {width:100%;padding:12px;margin-top:7px;box-sizing:border-box;border-radius:7px;border:0}
+input,button {width:100%;padding:13px;margin-top:8px;box-sizing:border-box;border:0;border-radius:7px}
 button {background:#20bd88;color:#071b16;font-weight:bold;margin-top:18px}
-.result {font-size:23px;color:#42d9a0;font-weight:bold}
+.result {color:#42d9a0;font-weight:bold}
+.score {display:flex;justify-content:space-between;padding:10px;border-bottom:1px solid #39485b}
 small {color:#b8c5d6}
 </style>
 </head>
 <body>
 <header>
 <h1>FIFA PREDICTOR PRO</h1>
-<p>Analyse des matchs FIFA — 1XBET</p>
+<p>Analyse intelligente des matchs FIFA — 1XBET</p>
 </header>
 
 <div class="card">
-<h2>PRÉDICTION DES BUTS</h2>
+<h2>ANALYSE DU MATCH</h2>
 <label>Équipe 1</label>
-<input id="team1" placeholder="Nom de la première équipe">
+<input id="team1" placeholder="Nom de l'équipe 1">
 <label>Équipe 2</label>
-<input id="team2" placeholder="Nom de la deuxième équipe">
-<label>Buts historiques de l'équipe 1 (moyenne)</label>
-<input id="goals1" type="number" min="0" step="0.1" placeholder="Exemple : 1.8">
-<label>Buts historiques de l'équipe 2 (moyenne)</label>
-<input id="goals2" type="number" min="0" step="0.1" placeholder="Exemple : 1.4">
-<button onclick="predict()">ANALYSER LE MATCH</button>
+<input id="team2" placeholder="Nom de l'équipe 2">
+<label>Moyenne historique des buts — Équipe 1</label>
+<input id="g1" type="number" min="0" max="10" step="0.1" placeholder="Exemple : 1.8">
+<label>Moyenne historique des buts — Équipe 2</label>
+<input id="g2" type="number" min="0" max="10" step="0.1" placeholder="Exemple : 1.4">
+<button onclick="analyserMatch()">LANCER L'ANALYSE</button>
 </div>
 
-<div class="card" id="output">
-<h2>RÉSULTAT DE L'ANALYSE</h2>
-<p>En attente de données historiques.</p>
-<small>Aucune prédiction fiable sans données vérifiées.</small>
+<div class="card" id="resultat">
+<h2>RÉSULTATS</h2>
+<p>En attente des données historiques.</p>
 </div>
 
 <script>
-function predict() {
- const a = document.getElementById("goals1").value;
- const b = document.getElementById("goals2").value;
+async function analyserMatch() {
+ const g1 = document.getElementById("g1").value;
+ const g2 = document.getElementById("g2").value;
  const t1 = document.getElementById("team1").value || "Équipe 1";
  const t2 = document.getElementById("team2").value || "Équipe 2";
 
- if (a === "" || b === "" || Number(a) < 0 || Number(b) < 0) {
-   alert("Entre les deux moyennes de buts historiques.");
+ if (g1 === "" || g2 === "" || Number(g1) < 0 || Number(g2) < 0 ||
+     Number(g1) > 10 || Number(g2) > 10) {
+   alert("Entre deux moyennes comprises entre 0 et 10.");
    return;
  }
 
- const x = Number(a);
- const y = Number(b);
- const total = x + y;
- const score1 = Math.round(x);
- const score2 = Math.round(y);
+ const resultat = document.getElementById("resultat");
+ resultat.innerHTML = "<p>Calcul en cours...</p>";
 
- document.getElementById("output").innerHTML =
- "<h2>PRÉDICTION INDICATIVE</h2>" +
- "<p>" + t1 + " : <span class='result'>" + x.toFixed(1) + " but(s)</span></p>" +
- "<p>" + t2 + " : <span class='result'>" + y.toFixed(1) + " but(s)</span></p>" +
- "<p>Total estimé : <span class='result'>" + total.toFixed(1) + " buts</span></p>" +
- "<p>Score indicatif : <span class='result'>" + score1 + " - " + score2 + "</span></p>" +
- "<small>Calcul simple basé sur les moyennes saisies. Ce n'est pas encore un modèle IA et aucune garantie de résultat.</small>";
+ try {
+   const response = await fetch("/api/analyse", {
+     method: "POST",
+     headers: {"Content-Type": "application/json"},
+     body: JSON.stringify({
+       moyenne1: Number(g1),
+       moyenne2: Number(g2)
+     })
+   });
+
+   if (!response.ok) throw new Error("Erreur de calcul");
+   const data = await response.json();
+
+   let scores = data.scores_probables.map(s =>
+     `<div class="score"><b>${s.score}</b><span class="result">${s.probabilite.toFixed(2)} %</span></div>`
+   ).join("");
+
+   resultat.innerHTML = `
+     <h2>PRÉDICTION DES BUTS</h2>
+     <p>${t1} : <b class="result">${data.buts_equipe_1}</b> buts attendus</p>
+     <p>${t2} : <b class="result">${data.buts_equipe_2}</b> buts attendus</p>
+     <p>Total : <b class="result">${data.total_buts}</b> buts attendus</p>
+     <h3>TOP 5 DES SCORES EXACTS</h3>
+     ${scores}
+     <h3>PROBABILITÉS DU TOTAL DE BUTS</h3>
+     <p>Plus de 1,5 buts : <b class="result">${data.plus_15}%</b></p>
+     <p>Plus de 2,5 buts : <b class="result">${data.plus_25}%</b></p>
+     <p>Plus de 3,5 buts : <b class="result">${data.plus_35}%</b></p>
+     <small>Modèle de Poisson fondé sur les moyennes saisies. Ce résultat n'est pas une garantie et ne mesure pas encore la fiabilité historique du modèle.</small>
+   `;
+ } catch (e) {
+   resultat.innerHTML = "<p>Impossible de calculer. Réessaie.</p>";
+ }
 }
 </script>
 </body>
@@ -82,17 +142,27 @@ function predict() {
 def home():
     return render_template_string(HTML)
 
+@app.route("/api/analyse", methods=["POST"])
+def api_analyse():
+    donnees = request.get_json()
+    moyenne1 = float(donnees["moyenne1"])
+    moyenne2 = float(donnees["moyenne2"])
+
+    if not (0 <= moyenne1 <= 10 and 0 <= moyenne2 <= 10):
+        return jsonify({"erreur": "Moyenne invalide"}), 400
+
+    return jsonify(analyser(moyenne1, moyenne2))
+
 @app.route("/api/status")
 def status():
     return jsonify({
         "application": "FIFA PREDICTOR PRO",
-        "version": "1.0",
+        "version": "2.0",
         "status": "OK",
-        "analyse": "Buts et score indicatif",
-        "intelligence_artificielle": "En développement",
+        "modele": "Poisson",
         "collecte_automatique": False
     })
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)
-  
+ 
