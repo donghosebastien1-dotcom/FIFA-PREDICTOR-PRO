@@ -10,6 +10,67 @@ app = Flask(__name__)
 PLATEFORME = "1XBET COTE D'IVOIRE"
 CATEGORIE = "FIFA"
 
+COMPETITIONS = {
+    "fc26_italy_championship": "FC 26 Italy Championship",
+    "fc26_england_premier_league_sim": "England Premier League (Simulation)",
+    "fc26_5x5_rush_superleague_2026": "FC 26 5x5 Rush Superleague 2026",
+    "fc26_4x4_english_championship": "FC 26 4x4 English Championship",
+    "fc26_3x3_conference_league": "FC 26 3x3 Conference League",
+    "fc26_spain_liga_sim": "Spain Liga (Simulation)"
+}
+
+# Résultats initiaux communiqués dans la conversation.
+# Les identifiants seed_* sont internes et ne sont pas des IDs 1XBET.
+RESULTATS_INITIAUX = [
+    ("fc26_italy_championship", "FC 26 Italy Championship",
+     "seed_20261226_italy_bologna_pisa",
+     "Bologna 1909", "Pisa", 2, 1, "final", True),
+
+    ("fc26_italy_championship", "FC 26 Italy Championship",
+     "seed_20261226_italy_lombardia_roma",
+     "Lombardia", "Roma", 2, 1, "final", True),
+
+    ("fc26_italy_championship", "FC 26 Italy Championship",
+     "seed_20261226_italy_sassuolo_lecce",
+     "Sassuolo Calcio", "Lecce", 0, 3, "final", True),
+
+    ("fc26_5x5_rush_superleague_2026",
+     "FC 26 5x5 Rush Superleague 2026",
+     "seed_20261226_5x5_arsenal_napoli",
+     "Arsenal", "Napoli", 5, 1, "final", True),
+
+    ("fc26_5x5_rush_superleague_2026",
+     "FC 26 5x5 Rush Superleague 2026",
+     "seed_20261226_5x5_heart_villarreal",
+     "Heart of Midlothian", "Villarreal", 7, 6, "final", True),
+
+    ("fc26_4x4_english_championship",
+     "FC 26 4x4 English Championship",
+     "seed_20261226_4x4_chelsea_liverpool",
+     "Chelsea", "Liverpool", 7, 6, "final", True),
+
+    ("fc26_3x3_conference_league",
+     "FC 26 3x3 Conference League",
+     "seed_20261226_3x3_braga_westham",
+     "Braga", "West Ham United", 5, 8, "final", True),
+
+    # Ces résultats restent en attente de confirmation.
+    ("fc26_england_premier_league_sim",
+     "England Premier League (Simulation)",
+     "pending_20261226_england_chelsea_astonvilla",
+     "Chelsea", "Aston Villa", 0, 2, "a_confirmer", False),
+
+    ("fc26_england_premier_league_sim",
+     "England Premier League (Simulation)",
+     "pending_20261226_england_coventry_chelsea",
+     "Coventry City", "Chelsea", 2, 2, "a_confirmer", False),
+
+    ("fc26_spain_liga_sim",
+     "Spain Liga (Simulation)",
+     "pending_20261226_spain_rayo_atletico",
+     "Rayo Vallecano", "Atletico Madrid", 1, 1, "a_confirmer", False)
+]
+
 
 # ==========================================
 # CONNEXION NEON
@@ -58,6 +119,42 @@ def initialiser_db():
                 ON fifa_resultats (LOWER(equipe1), LOWER(equipe2))
             """)
 
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS idx_fifa_competition
+                ON fifa_resultats (
+                    plateforme,
+                    categorie,
+                    competition_id,
+                    statut,
+                    verifie
+                )
+            """)
+
+            # Import initial sans écraser les anciens résultats.
+            for ligne in RESULTATS_INITIAUX:
+                (competition_id, competition, match_id,
+                 e1, e2, b1, b2, statut, verifie) = ligne
+
+                cur.execute("""
+                    INSERT INTO fifa_resultats (
+                        plateforme, categorie, competition_id,
+                        competition, match_id, equipe1, equipe2,
+                        buts1, buts2, corners1, corners2,
+                        statut, verifie
+                    )
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, NULL, NULL, %s, %s
+                    )
+                    ON CONFLICT (
+                        plateforme, competition_id, match_id
+                    ) DO NOTHING
+                """, (
+                    PLATEFORME, CATEGORIE, competition_id,
+                    competition, match_id, e1, e2,
+                    b1, b2, statut, verifie
+                ))
+
 
 # ==========================================
 # CALCUL DE POISSON
@@ -96,13 +193,13 @@ def calculer_scores(moyenne1, moyenne2):
                 "probabilite": round(p * 100, 2)
             })
 
+    total = moyenne1 + moyenne2
+    dist_total = distribution(total, 40)
+
     scores.sort(
         key=lambda x: x["probabilite"],
         reverse=True
     )
-
-    total = moyenne1 + moyenne2
-    dist_total = distribution(total, 40)
 
     return {
         "buts_equipe_1": round(moyenne1, 2),
@@ -119,7 +216,7 @@ def calculer_scores(moyenne1, moyenne2):
 
 
 # ==========================================
-# STATISTIQUES HISTORIQUES D'UNE EQUIPE
+# STATISTIQUES HISTORIQUES
 # ==========================================
 
 def statistiques_equipe(nom, resultats):
@@ -135,6 +232,7 @@ def statistiques_equipe(nom, resultats):
 
             if match["corners1"] is not None:
                 corners_obtenus.append(match["corners1"])
+
             if match["corners2"] is not None:
                 corners_encaisses.append(match["corners2"])
 
@@ -144,6 +242,7 @@ def statistiques_equipe(nom, resultats):
 
             if match["corners2"] is not None:
                 corners_obtenus.append(match["corners2"])
+
             if match["corners1"] is not None:
                 corners_encaisses.append(match["corners1"])
 
@@ -190,7 +289,7 @@ header, .card {
 }
 header { text-align: center; }
 h1 { color: #42d9a0; }
-input, button {
+input, select, button {
     width: 100%;
     padding: 13px;
     margin-top: 9px;
@@ -198,7 +297,10 @@ input, button {
     border: 0;
     border-radius: 7px;
 }
-input { background: white; color: #111; }
+input, select {
+    background: white;
+    color: #111;
+}
 button {
     background: #20bd88;
     color: #071b16;
@@ -212,9 +314,8 @@ button {
     padding: 10px;
     border-bottom: 1px solid #39485b;
 }
-small { color: #b8c5d6; }
+small, .muted { color: #b8c5d6; }
 a { color: #42d9a0; }
-.muted { color: #b8c5d6; }
 </style>
 </head>
 <body>
@@ -227,25 +328,33 @@ a { color: #42d9a0; }
 <div class="card">
 <h2>ANALYSE DU MATCH</h2>
 
+<label>Compétition</label>
+<select id="competition">
+{% for identifiant, nom in competitions.items() %}
+<option value="{{ identifiant }}">{{ nom }}</option>
+{% endfor %}
+</select>
+
 <label>Équipe 1</label>
-<input id="team1" placeholder="Nom de l'équipe 1">
+<input id="team1" placeholder="Nom exact de l'équipe 1">
 
 <label>Équipe 2</label>
-<input id="team2" placeholder="Nom de l'équipe 2">
+<input id="team2" placeholder="Nom exact de l'équipe 2">
 
 <button onclick="analyserMatch()">LANCER L'ANALYSE</button>
 </div>
 
 <div class="card" id="resultat">
 <h2>RÉSULTATS</h2>
-<p class="muted">Entre les deux équipes pour commencer.</p>
+<p class="muted">Choisis la compétition et saisis les deux équipes.</p>
 </div>
 
 <div class="card">
 <p><a href="/admin">Espace d'enregistrement des résultats terminés</a></p>
+<p><a href="/api/status">État du robot</a></p>
 <small>
-Les prédictions utilisent uniquement les résultats vérifiés
-enregistrés dans la base FIFA.
+Les prédictions utilisent uniquement les résultats définitifs
+vérifiés de la compétition sélectionnée.
 </small>
 </div>
 
@@ -260,6 +369,7 @@ function echapper(s) {
 async function analyserMatch() {
     const t1 = document.getElementById("team1").value.trim();
     const t2 = document.getElementById("team2").value.trim();
+    const competition = document.getElementById("competition").value;
     const zone = document.getElementById("resultat");
 
     if (!t1 || !t2 || t1.toLowerCase() === t2.toLowerCase()) {
@@ -267,13 +377,17 @@ async function analyserMatch() {
         return;
     }
 
-    zone.innerHTML = "<p>Recherche dans l'historique...</p>";
+    zone.innerHTML = "<p>Recherche dans l'historique de cette compétition...</p>";
 
     try {
         const response = await fetch("/api/analyse", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({equipe1: t1, equipe2: t2})
+            body: JSON.stringify({
+                equipe1: t1,
+                equipe2: t2,
+                competition_id: competition
+            })
         });
 
         const data = await response.json();
@@ -282,7 +396,10 @@ async function analyserMatch() {
             zone.innerHTML =
                 "<h2>DONNÉES INSUFFISANTES</h2><p>" +
                 echapper(data.erreur || "Analyse impossible.") +
-                "</p>";
+                "</p><p>Historique de " + echapper(t1) + " : " +
+                (data.matchs_equipe1 ?? 0) + " match(s).</p>" +
+                "<p>Historique de " + echapper(t2) + " : " +
+                (data.matchs_equipe2 ?? 0) + " match(s).</p>";
             return;
         }
 
@@ -293,7 +410,7 @@ async function analyserMatch() {
             </div>`
         ).join("");
 
-        let corners = "<p>Statistiques de corners insuffisantes.</p>";
+        let corners = "<p>Statistiques de corners insuffisantes ou indisponibles.</p>";
 
         if (data.corners) {
             corners = `
@@ -305,6 +422,7 @@ async function analyserMatch() {
 
         zone.innerHTML = `
             <h2>PRÉDICTION</h2>
+            <p><b>${echapper(data.competition)}</b></p>
             <p>${echapper(t1)} : <b class="result">${data.buts_equipe_1}</b> buts attendus</p>
             <p>${echapper(t2)} : <b class="result">${data.buts_equipe_2}</b> buts attendus</p>
             <p>Total attendu : <b class="result">${data.total_buts}</b> buts</p>
@@ -325,15 +443,14 @@ async function analyserMatch() {
             <h3>CORNERS</h3>
             ${corners}
 
-            <h3>FIABILITÉ HISTORIQUE</h3>
-            <p class="muted">Non encore mesurée par des tests rétrospectifs.</p>
-            <p>Matchs enregistrés : ${data.echantillon.equipe1} pour ${echapper(t1)}
-            et ${data.echantillon.equipe2} pour ${echapper(t2)}.</p>
+            <h3>HISTORIQUE UTILISÉ</h3>
+            <p>${echapper(t1)} : ${data.echantillon.equipe1} match(s)</p>
+            <p>${echapper(t2)} : ${data.echantillon.equipe2} match(s)</p>
 
-            <small>
-            Calcul statistique indicatif. Les probabilités ne garantissent
-            pas le résultat du match.
-            </small>
+            <p class="muted">
+            Fiabilité non encore mesurée par des tests rétrospectifs.
+            Ces probabilités sont indicatives et ne garantissent pas le résultat.
+            </p>
         `;
 
     } catch (e) {
@@ -347,7 +464,7 @@ async function analyserMatch() {
 
 
 # ==========================================
-# PAGE D'ENREGISTREMENT DES RESULTATS
+# FORMULAIRE ADMINISTRATEUR
 # ==========================================
 
 ADMIN_HTML = """
@@ -360,8 +477,8 @@ ADMIN_HTML = """
 <style>
 body {font-family:Arial;background:#101827;color:white;padding:16px}
 .card {background:#1c2b40;padding:18px;border-radius:12px}
-input {width:100%;padding:12px;margin:7px 0;box-sizing:border-box}
-button {width:100%;padding:14px;background:#20bd88;border:0;border-radius:7px}
+input,select {width:100%;padding:12px;margin:7px 0;box-sizing:border-box}
+button {width:100%;padding:14px;background:#20bd88;border:0;border-radius:7px;margin-top:15px}
 a {color:#42d9a0}
 label {display:block;margin-top:10px}
 </style>
@@ -369,18 +486,23 @@ label {display:block;margin-top:10px}
 <body>
 <div class="card">
 <h2>ENREGISTRER UN RÉSULTAT FIFA TERMINÉ</h2>
+
 <form method="POST" action="/admin/enregistrer">
 <label>Clé administrateur</label>
 <input type="password" name="admin_key" required>
 
-<label>ID du championnat</label>
-<input name="competition_id" placeholder="Identifiant du championnat" required>
+<label>Compétition</label>
+<select name="competition_id" required>
+{% for identifiant, nom in competitions.items() %}
+<option value="{{ identifiant }}">{{ nom }}</option>
+{% endfor %}
+</select>
 
-<label>Nom du championnat</label>
-<input name="competition" placeholder="Exemple : FC 26 England Championship" required>
+<label>Nom de la compétition</label>
+<input name="competition" required>
 
-<label>ID du match</label>
-<input name="match_id" placeholder="Identifiant unique du match" required>
+<label>ID unique du match</label>
+<input name="match_id" placeholder="Exemple : 1xbet_123456" required>
 
 <label>Équipe 1</label>
 <input name="equipe1" required>
@@ -388,10 +510,10 @@ label {display:block;margin-top:10px}
 <label>Équipe 2</label>
 <input name="equipe2" required>
 
-<label>Buts de l'équipe 1</label>
+<label>Buts équipe 1</label>
 <input type="number" name="buts1" min="0" max="30" required>
 
-<label>Buts de l'équipe 2</label>
+<label>Buts équipe 2</label>
 <input type="number" name="buts2" min="0" max="30" required>
 
 <label>Corners équipe 1 (laisser vide si inconnus)</label>
@@ -407,6 +529,7 @@ J'ai vérifié que ce résultat est définitif et provient de 1XBET Côte d'Ivoi
 
 <button type="submit">ENREGISTRER LE RÉSULTAT</button>
 </form>
+
 <p><a href="/">Retour au tableau de bord</a></p>
 </div>
 </body>
@@ -420,12 +543,12 @@ J'ai vérifié que ce résultat est définitif et provient de 1XBET Côte d'Ivoi
 
 @app.route("/")
 def home():
-    return render_template_string(HTML)
+    return render_template_string(HTML, competitions=COMPETITIONS)
 
 
 @app.route("/admin")
 def admin():
-    return render_template_string(ADMIN_HTML)
+    return render_template_string(ADMIN_HTML, competitions=COMPETITIONS)
 
 
 @app.route("/admin/enregistrer", methods=["POST"])
@@ -450,10 +573,14 @@ def enregistrer():
 
         c1 = request.form.get("corners1", "").strip()
         c2 = request.form.get("corners2", "").strip()
+
         corners1 = int(c1) if c1 else None
         corners2 = int(c2) if c2 else None
 
-        if not all([competition_id, competition, match_id, equipe1, equipe2]):
+        if competition_id not in COMPETITIONS:
+            raise ValueError("Compétition non reconnue.")
+
+        if not all([competition, match_id, equipe1, equipe2]):
             raise ValueError("Un champ obligatoire est vide.")
 
         if equipe1.lower() == equipe2.lower():
@@ -482,10 +609,13 @@ def enregistrer():
                         buts1, buts2, corners1, corners2,
                         statut, verifie
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s,
-                            %s, %s, %s, %s, 'final', TRUE)
-                    ON CONFLICT (plateforme, competition_id, match_id)
-                    DO NOTHING
+                    VALUES (
+                        %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, 'final', TRUE
+                    )
+                    ON CONFLICT (
+                        plateforme, competition_id, match_id
+                    ) DO NOTHING
                 """, (
                     PLATEFORME, CATEGORIE, competition_id,
                     competition, match_id, equipe1, equipe2,
@@ -495,170 +625,17 @@ def enregistrer():
                 ajoute = cur.rowcount
 
         if ajoute == 0:
-            return "Ce match existe déjà dans la base.", 409
+            return "Ce match existe déjà dans cette compétition. Aucun doublon ajouté.", 409
 
         return """
         <h2>Résultat enregistré avec succès.</h2>
         <p>Le match est conservé dans Neon.</p>
-        <a href="/admin">Enregistrer un autre résultat</a>
+        <a href="/admin">Enregistrer un autre résultat</a> |
+        <a href="/">Tableau de bord</a>
         """
 
     except ValueError as erreur:
         return html.escape(str(erreur)), 400
 
     except Exception:
-        app.logger.exception("Erreur pendant l'enregistrement")
-        return "Erreur pendant l'enregistrement. Vérifie la base Neon.", 500
-
-
-# ==========================================
-# API D'ANALYSE HISTORIQUE
-# ==========================================
-
-@app.route("/api/analyse", methods=["POST"])
-def api_analyse():
-    donnees = request.get_json(silent=True) or {}
-
-    equipe1 = str(donnees.get("equipe1", "")).strip()
-    equipe2 = str(donnees.get("equipe2", "")).strip()
-
-    if not equipe1 or not equipe2 or equipe1.lower() == equipe2.lower():
-        return jsonify({"erreur": "Entre deux équipes différentes."}), 400
-
-    try:
-        initialiser_db()
-
-        with connexion_db() as conn:
-            with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                cur.execute("""
-                    SELECT equipe1, equipe2, buts1, buts2,
-                           corners1, corners2
-                    FROM fifa_resultats
-                    WHERE plateforme = %s
-                      AND categorie = %s
-                      AND statut = 'final'
-                      AND verifie = TRUE
-                    ORDER BY date_enregistrement DESC
-                    LIMIT 2000
-                """, (PLATEFORME, CATEGORIE))
-
-                resultats = cur.fetchall()
-
-        stats1 = statistiques_equipe(equipe1, resultats)
-        stats2 = statistiques_equipe(equipe2, resultats)
-
-        if stats1["nombre_matchs"] < 5 or stats2["nombre_matchs"] < 5:
-            return jsonify({
-                "erreur": (
-                    "Historique insuffisant. Il faut au moins "
-                    "5 matchs vérifiés pour chaque équipe."
-                ),
-                "matchs_equipe1": stats1["nombre_matchs"],
-                "matchs_equipe2": stats2["nombre_matchs"]
-            }), 422
-
-        moyenne1 = (
-            stats1["buts_marques"] + stats2["buts_encaisses"]
-        ) / 2
-
-        moyenne2 = (
-            stats2["buts_marques"] + stats1["buts_encaisses"]
-        ) / 2
-
-        resultat = calculer_scores(moyenne1, moyenne2)
-
-        resultat["echantillon"] = {
-            "equipe1": stats1["nombre_matchs"],
-            "equipe2": stats2["nombre_matchs"]
-        }
-
-        resultat["corners"] = None
-
-        if (
-            stats1["nombre_matchs_corners"] >= 5
-            and stats2["nombre_matchs_corners"] >= 5
-        ):
-            coin1 = (
-                stats1["corners_obtenus"] +
-                stats2["corners_encaisses"]
-            ) / 2
-
-            coin2 = (
-                stats2["corners_obtenus"] +
-                stats1["corners_encaisses"]
-            ) / 2
-
-            resultat["corners"] = {
-                "equipe1": round(coin1, 2),
-                "equipe2": round(coin2, 2),
-                "total": round(coin1 + coin2, 2)
-            }
-
-        return jsonify(resultat)
-
-    except Exception:
-        app.logger.exception("Erreur pendant l'analyse")
-        return jsonify({
-            "erreur": "La base de données est inaccessible ou l'analyse a échoué."
-        }), 500
-
-
-# ==========================================
-# STATUT ET TEST DE LA BASE
-# ==========================================
-
-@app.route("/api/status")
-def status():
-    db_ok = False
-
-    try:
-        initialiser_db()
-        db_ok = True
-    except Exception:
-        app.logger.exception("Test Neon échoué")
-
-    return jsonify({
-        "application": "FIFA PREDICTOR PRO",
-        "version": "3.0",
-        "status": "OK",
-        "modele": "Poisson avec historique",
-        "plateforme_autorisee": PLATEFORME,
-        "categorie_autorisee": CATEGORIE,
-        "base_de_donnees": "Neon PostgreSQL",
-        "connexion_base": db_ok,
-        "collecte_automatique": False,
-        "collecteur": "Enregistrement des résultats définitifs vérifiés"
-    })
-
-
-@app.route("/api/db-test")
-def db_test():
-    try:
-        initialiser_db()
-
-        with connexion_db() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1")
-                resultat = cur.fetchone()[0]
-
-        return jsonify({
-            "connexion": "OK",
-            "base": "Neon PostgreSQL",
-            "test_sql": resultat
-        })
-
-    except Exception:
-        app.logger.exception("Test de base échoué")
-        return jsonify({
-            "connexion": "ECHEC",
-            "message": "Vérifie DATABASE_URL dans Render."
-        }), 500
-
-
-# ==========================================
-# DEMARRAGE
-# ==========================================
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=10000)
-    
+        app
